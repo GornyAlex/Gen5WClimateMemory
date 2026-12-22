@@ -1,0 +1,24 @@
+[nemesis]
+version=1.1
+id=climate.memory
+name=Gen5W Climate Memory
+type=application,service
+package-version=0.1.0
+short-desc="Sonata HEV climate memory (beta)"
+detailed-desc="Save climate settings and detect startup resets. Starts in Monitor. Use Launch in Park."
+os=any
+models=any
+
+[app.0]
+kind=apk
+path=app/ClimateMemory.apk
+package=com.gornyalex.climate
+component=com.gornyalex.climate/com.gornyalex.climate.Panel
+uid=root
+
+[service.0]
+name=climate-memory
+kind=sh
+path=bin/start.sh
+uid=root
+mode=background
