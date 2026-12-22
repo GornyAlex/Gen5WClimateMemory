@@ -1,0 +1,18 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.gornyalex.climate" android:versionCode="1" android:versionName="0.1.0">
+    <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="19"/>
+    <uses-permission android:name="android.permission.GET_TASKS"/>
+    <application android:label="Climate Memory" android:allowBackup="false"
+        android:theme="@android:style/Theme.Holo.NoActionBar.Fullscreen">
+        <meta-data android:name="android.max_aspect" android:value="4.0"/>
+        <activity android:name=".Panel" android:exported="true" android:excludeFromRecents="true"
+            android:launchMode="singleTask" android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+        </activity>
+        <service android:name=".MemoryService" android:exported="false"/>
+    </application>
+</manifest>

@@ -1,0 +1,8 @@
+/build/
+/private/
+*.p12
+*.keystore
+*.jks
+*.zip
+*.apk
+.DS_Store
