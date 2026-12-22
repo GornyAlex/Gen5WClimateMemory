@@ -40,6 +40,7 @@ Use JDK 17, Android SDK Platform 28, Android Build Tools 34.0.0, Python 3, zip a
 ```sh
 export BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
 export ANDROID_JAR="$ANDROID_HOME/platforms/android-28/android.jar"
+chmod +x build.sh nemesis/start.sh
 ./build.sh
 ```
 
