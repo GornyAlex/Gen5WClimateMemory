@@ -17,7 +17,7 @@ public final class Panel extends Activity {
     private SharedPreferences data;
     private TextView live,saved,pinned,signals,feedback,status,history,heading,units;
     private final TextView[] modes=new TextView[MODES.length];
-    private final ArrayList<TextView> buttons=new ArrayList<TextView>();
+    private final HashMap<TextView,String> buttons=new HashMap<TextView,String>();
     private final Handler handler=new Handler();
     private LinearLayout body;
     private ScrollView journal;
@@ -53,7 +53,7 @@ public final class Panel extends Activity {
             if(cmd.equals("restore")||cmd.equals("undo")||cmd.equals("celsius")||cmd.equals("pin")||cmd.equals("save")
                 || (cmd.startsWith("mode")&&!cmd.equals("mode0"))){
                 new AlertDialog.Builder(Panel.this).setTitle(((TextView)v).getText())
-                    .setMessage(cmd.startsWith("mode")?"Experimental. Automatic changes begin on a future READY cycle in Park. Check the panel after startup.":
+                    .setMessage(cmd.startsWith("mode")?"Save for the next startup? The car must be in Park with climate power. This selection does not change the current settings.":
                     cmd.equals("undo")?"Swap the two latest snapshots? The car will not change.":
                     cmd.equals("celsius")?"Switch the vehicle to Celsius?":
                     cmd.equals("restore")?"Apply the saved settings now? Check the climate panel after each change.":
@@ -62,7 +62,7 @@ public final class Panel extends Activity {
                     .setNegativeButton("Cancel",null).show();
             }else send(cmd);
         }});
-        if(!cmd.equals("history")&&!cmd.equals("close"))buttons.add(b);
+        if(!cmd.equals("history")&&!cmd.equals("close"))buttons.put(b,cmd);
         return b;
     }
     private void send(String cmd){
@@ -104,7 +104,7 @@ public final class Panel extends Activity {
         for(int i=0;i<modes.length;i++)modes[i]=button(options,MODES[i],"mode"+i);
         units=button(options,"Prefer °C","units");
         feedback=label(body,"",23,GREEN,63);
-        label(body,"0.1.0 beta    •    Park before use. Monitor never writes automatically. Use History for diagnostics.",19,MUTED,42);
+        label(body,"0.1.2 beta    •    Park before use. Monitor never writes automatically. Use History for diagnostics.",19,MUTED,42);
         ScrollView scroll=new ScrollView(this);scroll.setBackgroundColor(BG);scroll.addView(root);setContentView(scroll);
         startService(new Intent(this,MemoryService.class));
     }
@@ -120,9 +120,13 @@ public final class Panel extends Activity {
     }
     private final Runnable update=new Runnable(){public void run(){
         String slot=data.getString("slot","");int m=data.getInt(slot+"mode",0);
+        if(m<0 || m>=MODES.length)m=MONITOR;
         boolean ok=MemoryService.canEdit && !MemoryService.busy &&
                 SystemClock.elapsedRealtime()-MemoryService.heartbeat<6500;
-        for(TextView b:buttons){b.setEnabled(ok);b.setAlpha(ok?1f:.48f);}
+        for(TextView b:buttons.keySet()){
+            boolean enable=ok && (MemoryService.canControl || !needsPower(buttons.get(b)));
+            b.setEnabled(enable);b.setAlpha(enable?1f:.44f);
+        }
         status.setText(MemoryService.state);live.setText(MemoryService.live);
         signals.setText(MemoryService.detail);
         heading.setText(m==FIXED?"FIXED PRESET":"LAST SNAPSHOT");
@@ -133,10 +137,11 @@ public final class Panel extends Activity {
         units.setText(prefer?"Prefer °C  •  On":"Prefer °C  •  Off");highlight(units,prefer);
         String log=data.getString("history","No events recorded");
         if(!log.equals(history.getText().toString()))history.setText(log);
-        feedback.setText(MemoryService.busy?"Checking vehicle response…":!ok?"Controls require READY and Park":
+        feedback.setText(MemoryService.busy?"Checking vehicle response…":!ok?"Waiting for Park signal. Check P above.":
+                !MemoryService.canControl?MODES[m]+"  •  "+(MemoryService.lastAction.isEmpty()?"Settings available. Restore needs ignition or READY.":MemoryService.lastAction):
                 MemoryService.lastAction.isEmpty()?"Start with Save snapshot, then test Restore before enabling automation.":MemoryService.lastAction);
         handler.postDelayed(this,800);
     }};
-    @Override protected void onResume(){super.onResume();handler.post(update);}
-    @Override protected void onPause(){handler.removeCallbacks(update);super.onPause();}
+    @Override protected void onResume(){super.onResume();MemoryService.panelOpen=true;handler.post(update);}
+    @Override protected void onPause(){MemoryService.panelOpen=false;handler.removeCallbacks(update);super.onPause();}
 }

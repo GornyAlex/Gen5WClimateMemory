@@ -11,7 +11,7 @@ public final class MemoryService extends Service implements Restore.Port {
     static final String PREF="memory";
     static volatile String live="Waiting for climate signals", detail="", state="Starting service";
     static volatile String lastAction="";
-    static volatile boolean canEdit, busy;
+    static volatile boolean canEdit, canControl, busy, panelOpen;
     static volatile long heartbeat;
     private final Session trip=new Session();
     private SharedPreferences data;
@@ -25,7 +25,7 @@ public final class MemoryService extends Service implements Restore.Port {
     private final Runnable poll=new Runnable(){public void run(){
         try{tick();}catch(Throwable error){canEdit=false; state="Signal error: "+error.getClass().getSimpleName();}
         heartbeat=SystemClock.elapsedRealtime();
-        if(!stopping)worker.postDelayed(this,active?1500:4000);
+        if(!stopping)worker.postDelayed(this,active || panelOpen?1500:4000);
     }};
     @Override public void onCreate(){
         super.onCreate();
@@ -77,9 +77,11 @@ public final class MemoryService extends Service implements Restore.Port {
         return edit.commit();
     }
     private void manual(String cmd) throws Exception {
-        final Climate now=read();
+        if(stopping || !parked(car.awake(),car.park()))throw new Exception("Park not confirmed");
+        final Climate now=needsPower(cmd)?read():car.sample();
         if(!slot.equals("p"+now.v[PROFILE]+"."))throw new Exception("Wait for profile");
-        trip.done=true;
+        // A preference set in ACC must not consume the next ignition cycle.
+        if(active)trip.done=true;
         if("save".equals(cmd) || "pin".equals(cmd)){
             if(!now.valid())throw new Exception("Incomplete signals or front defrost");
             boolean pin="pin".equals(cmd);
@@ -104,39 +106,49 @@ public final class MemoryService extends Service implements Restore.Port {
             if(n!=MONITOR && load(n==FIXED?"fixed":"last")==null)
                 throw new Exception(n==FIXED?"Save a preset first":"Save a snapshot first");
             if(n!=MONITOR && now.v[PROFILE]<0)throw new Exception("Profile unavailable. Manual mode only");
-            data.edit().putInt(slot+"mode",n).commit();
-            note(MODES[n]+" selected");
+            if(!data.edit().putInt(slot+"mode",n).commit())throw new Exception("Mode not saved");
+            note(MODES[n]+(n==MONITOR?" selected":" saved for next startup"));
         }else if("units".equals(cmd)){
-            if(now.v[PROFILE]<0)throw new Exception("Profile unavailable. Use Set Celsius");
+            // Saving a preference does not send a vehicle command.
             boolean on=!data.getBoolean(slot+"units",false);
             data.edit().putBoolean(slot+"units",on).commit();
-            note("Prefer Celsius "+(on?"on":"off"));
+            note("Prefer Celsius "+(on?"on":"off")+(on && mode()==MONITOR?" • Monitor is read-only":""));
         }
     }
     private void tick(){
         long t=SystemClock.elapsedRealtime();
         boolean screen=car.awake();
-        int ready=screen?car.ready():-1;
-        active=ready==1;
+        active=screen && car.power();
+        int ready=screen?readiness(car.rawHev,car.rawHscan):-1;
         if(!active){
+            canControl=false;
             canEdit=false;
-            if(!screen || ready==0){
+            if(!screen || ready==0 || car.ignition==0){
                 if(lastOff==0)lastOff=t;
                 if(t-lastOff>=3000){trip.end();observed=false;}
             }
-            state=screen?"Waiting for READY ("+ready+")":"Screen off";
-            live="Paused";detail="";
-            return;
-        }
-        lastOff=0;
+            if(!screen || !panelOpen){
+                state=screen?"Waiting for ignition":"Screen off";
+                live="Paused";detail="";return;
+            }
+        }else lastOff=0;
         int gear=car.park();
         Climate now=car.sample();
         live=now.summary();
-        detail=now.details()+"    P "+gear+"    DATC "+now.encode();
+        detail="P "+gear+"    "+car.readyTrace()+"   READY "+ready+"   IGN "+car.ignition+"   DATC "+now.encode();
         select(now);
+        canEdit=parked(screen,gear);
+        canControl=allowControl(screen,gear,active);
+        if(!active){
+            state=MODES[mode()]+" • Standby";
+            return;
+        }
         if(trip.last>=0 && t-trip.last>15000)observed=false;
         trip.accept(t,now,gear==1);
-        canEdit=gear==1;
+
+        if(now.v[PROFILE]<0){
+            state="Waiting for profile";return;
+        }
         if(!now.valid()){
             state=now.clear()?"Incomplete DATC data":"Defrost or missing signal";
             return;
@@ -164,7 +176,7 @@ public final class MemoryService extends Service implements Restore.Port {
             }
         }
         if(mode==SMART || mode==LAST){
-            if(trip.learn(t,now,saved) && car.ready()==1 && car.awake())store(now);
+            if(trip.learn(t,now,saved) && car.awake() && car.power())store(now);
         }
         state=!trip.done?"Checking startup":trip.blocked?"Memory protected":MODES[mode];
     }
@@ -182,7 +194,7 @@ public final class MemoryService extends Service implements Restore.Port {
         }finally{busy=false;}
     }
     @Override public Climate read() throws Exception{
-        if(stopping || !car.safe())throw new Exception("Requires READY and Park");
+        if(stopping || !car.safe())throw new Exception("Requires climate power and Park");
         return car.sample();
     }
     @Override public void send(int field,int value,int unit) throws Exception{

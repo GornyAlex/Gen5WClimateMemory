@@ -22,8 +22,14 @@ final class Vehicle {
                 binder=(IBinder)Class.forName("android.os.ServiceManager")
                         .getMethod("getService",String.class).invoke(null,name);
                 if(binder==null)throw new IllegalStateException(name+" unavailable");
-                iface=Class.forName(type);
-                proxy=Class.forName(type+"$Stub").getMethod("asInterface",IBinder.class).invoke(null,binder);
+                ClassLoader loader=Vehicle.class.getClassLoader();
+                try{iface=Class.forName(type,false,loader);}
+                catch(ClassNotFoundException e){
+                    if(!name.equals("tm_hscan_service"))throw e;
+                    loader=new dalvik.system.PathClassLoader("/system/framework/com.hkmc.ext.hcan.jar",loader);
+                    iface=Class.forName(type,false,loader);
+                }
+                proxy=Class.forName(type+"$Stub",true,loader).getMethod("asInterface",IBinder.class).invoke(null,binder);
             }
             Class<?>[] types=new Class<?>[values.length];
             Object[] args=new Object[values.length];
@@ -42,6 +48,21 @@ final class Vehicle {
     final Api sys=new Api("com.hkmc.micom.system","com.hkmc.micom.ISystemService");
     final Api hev=new Api("com.hkmc.micom.hev","com.hkmc.hev.IHEVService");
     final Api profile=new Api("com.hkmc.userprofile","com.hkmc.userprofile.IUserProfileService");
+    final Api hscan=new Api("tm_hscan_service","com.hkmc.telematics.hscan.tm_interface.ITM_HSCANService");
+    final Api bcm=new Api("com.hkmc.micom.bcm","com.hkmc.bcm.IBCMService");
+    int rawHev=-1,rawHscan=-1,ignition=-1;
+    boolean power(){
+        ready();
+        ignition=-1;
+        if(fallbackNeeded(rawHev)){
+            try{ignition=bcm.read("getIGNStatus");}
+            catch(LinkageError unavailable){ignition=-1;}
+        }
+        return cabinPowered(rawHev,rawHscan,ignition);
+    }
+    String readyTrace(){
+        return "HEV "+rawHev+"   HSCAN "+(fallbackNeeded(rawHev)?String.valueOf(rawHscan):"—");
+    }
     int readyFlag=44;
     boolean resolved;
     int ready(){
@@ -50,11 +71,17 @@ final class Vehicle {
             catch(Exception ignored){}
             resolved=true;
         }
-        return hev.read("getHEVStatus",readyFlag);
+        rawHev=hev.read("getHEVStatus",readyFlag);
+        rawHscan=-1;
+        if(fallbackNeeded(rawHev)){
+            try{rawHscan=hscan.read("getEvRdy");}
+            catch(LinkageError unavailable){rawHscan=-1;}
+        }
+        return readiness(rawHev,rawHscan);
     }
     int park(){return sys.read("getGearPStatus");}
     boolean awake(){return ((PowerManager)context.getSystemService(Context.POWER_SERVICE)).isScreenOn();}
-    boolean safe(){return awake() && ready()==1 && park()==1;}
+    boolean safe(){return allowControl(awake(),park(),power());}
     private float status(int id){
         try{
             float f=((Number)datc.call("getVRClimateStatus",id)).floatValue();
@@ -70,6 +97,7 @@ final class Vehicle {
         Climate s=new Climate();
         int[] a=s.v;
         a[PROFILE]=profile.read("getUserId");
+        if(a[PROFILE]==255)a[PROFILE]=-1;
         a[UNIT]=(int)status(13);
         float power=status(12);
         a[ON]=power==1?1:power==0||power==2?0:-1;
@@ -126,7 +154,7 @@ final class Vehicle {
         set.invoke(null,target);
     }
     void write(int field,int value,int unit) throws Exception {
-        if(!safe())throw new Exception("Need READY and P");
+        if(!safe())throw new Exception("Need climate power and Park");
         if(field==UNIT){changeUnit(value);return;}
         int id,raw=value;
         switch(field){

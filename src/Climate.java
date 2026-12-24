@@ -4,6 +4,26 @@ import java.util.Arrays;
 
 /** Pure policy, independent of Android. Unknown OEM signals are -1. */
 final class Climate {
+    // HEV_EV_RDY may be 0xff on DN8. Only explicit valid values are authoritative.
+    static boolean fallbackNeeded(int hev){return hev==255 || hev==-1;}
+    static int readiness(int hev,int hscan){
+        int signal=fallbackNeeded(hev)?hscan:hev;
+        return signal==0 || signal==1?signal:-1;
+    }
+    static boolean parked(boolean awake,int park){return awake && park==1;}
+    static boolean allowControl(boolean awake,int park,boolean power){
+        return parked(awake,park) && power;
+    }
+    // Selecting a mode only updates preferences. Only direct actions need powered HVAC.
+    static boolean needsPower(String cmd){
+        return !("save".equals(cmd)||"pin".equals(cmd)||"undo".equals(cmd)||"units".equals(cmd)
+                ||"mode0".equals(cmd)||"mode1".equals(cmd)||"mode2".equals(cmd)||"mode3".equals(cmd));
+    }
+    // DN8 may not expose EV_RDY. An explicit BCM ignition signal can power the climate
+    // panel without proving that the drivetrain is READY. Neither ACC nor P implies IGN.
+    static boolean cabinPowered(int hev,int hscan,int ignition){
+        return readiness(hev,hscan)==1 || (fallbackNeeded(hev) && ignition==1);
+    }
     static final int MONITOR=0, SMART=1, LAST=2, FIXED=3;
     static final String[] MODES={"Monitor","Smart restore","Last settings","Fixed preset"};
     static final int UNIT=0, ON=1, DRIVER=2, PASS=3, AUTO=4, FAN=5, VENT=6,
@@ -74,14 +94,19 @@ final class Climate {
             if(last>=0 && t-last>15000)end();
             if(start<0)start=t;
             last=t;
-            if(!parked || !state.clear() || t-start>45000)done=true;
+            if(!parked || state.v[DEFOG]==1 || state.v[VENT]==5 || state.v[VENT]==10 || t-start>45000)done=true;
+            // During boot the climate service may be up before the profile and DATC.
+            // Do not take missing data as an operator change or count it as stable time.
+            if(!state.valid() || state.v[PROFILE]<0){
+                stable=-1;key="";return;
+            }
             String k=state.key();
             if(!key.equals(k)){
                 if(stable>=0 && t-stable>=3000 && !done){done=true;changed=true;}
                 stable=t; key=k;
             }
         }
-        boolean settled(long t){return start>=0 && t-start>=6000 && t-stable>=3000;}
+        boolean settled(long t){return start>=0 && stable>=0 && t-start>=6000 && t-stable>=3000;}
         boolean learn(long t,Climate now,Climate saved){
             return done && !blocked && settled(t) && t-stable >= (now.v[ON]==0?10000:4500)
                     && now.valid() && !now.suspect(saved) && (saved==null || !now.key().equals(saved.key()));
