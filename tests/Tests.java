@@ -28,6 +28,28 @@ public final class Tests implements Restore.Port {
         check(stopped);
     }
     void test()throws Exception{
+        check(readiness(255,1)==1);
+        check(readiness(255,0)==0);
+        check(readiness(255,255)==-1);
+        check(readiness(-1,1)==1);
+        check(readiness(0,1)==0);
+        check(readiness(1,-1)==1);
+        check(readiness(2,1)==-1);
+        check(parked(true,1) && !parked(true,255));
+        check(allowControl(true,1,cabinPowered(255,1,-1)));
+        check(!allowControl(true,1,cabinPowered(255,-1,-1)));
+        check(!allowControl(true,0,true));
+        check(!allowControl(false,1,true));
+        check(!needsPower("units") && !needsPower("save") && !needsPower("mode0"));
+        check(needsPower("celsius") && needsPower("restore"));
+        for(int i=0;i<4;i++)check(!needsPower("mode"+i));
+        check(needsPower("other"));
+        check(cabinPowered(255,0,1));
+        check(!cabinPowered(255,0,0));
+        check(!cabinPowered(255,0,-1));
+        check(!cabinPowered(0,1,1));
+        check(cabinPowered(255,1,-1));
+        check(!cabinPowered(255,-1,255));
         Climate saved=state(SNAP), reset=state(RESET);
         check(saved!=null && reset!=null);
         check(state("[,]")==null && state("")==null);
