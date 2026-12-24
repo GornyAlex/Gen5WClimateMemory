@@ -11,6 +11,7 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/classes" "$tmp/dex" "$tmp/tests"
 javac --release 8 -encoding UTF-8 -d "$tmp/tests" src/{Climate,Restore}.java tests/*.java
 java -ea -cp "$tmp/tests" com.gornyalex.climate.Tests
+python3 tests/integration.py
 javac --release 8 -encoding UTF-8 -cp "$api" -d "$tmp/classes" src/*.java
 jar cf "$tmp/input.jar" -C "$tmp/classes" .
 java -cp "$bt/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 19 --lib "$api" --output "$tmp/dex" "$tmp/input.jar"
